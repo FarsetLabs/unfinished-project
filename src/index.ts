@@ -464,12 +464,9 @@ export async function findActiveMembership(
   email: string,
 ): Promise<CombinedMembership> {
   const lower = email.toLowerCase();
-  const priceIds = env.STRIPE_MEMBERSHIP_PRICE_IDS.split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 
   const [stripeResult, nexudusResult] = await Promise.all([
-    findActiveStripeMembership(env.STRIPE_SECRET_KEY, lower, priceIds).catch((err) => {
+    findActiveStripeMembership(env.STRIPE_SECRET_KEY, lower).catch((err) => {
       console.error("Stripe membership lookup failed:", err);
       return { active: false, memberSince: undefined, customerIds: [] as string[] };
     }),
@@ -612,11 +609,8 @@ async function sendMembersList(
     return;
   }
 
-  const priceIds = env.STRIPE_MEMBERSHIP_PRICE_IDS.split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
   const [stripeList, nexudusList, slackEmailToId] = await Promise.all([
-    listActiveStripeMembers(env.STRIPE_SECRET_KEY, priceIds),
+    listActiveStripeMembers(env.STRIPE_SECRET_KEY),
     listActiveNexudusMembers(
       env.NEXUDUS_EMAIL,
       env.NEXUDUS_PASSWORD,
@@ -711,19 +705,16 @@ async function computeAndSendStats(
     }
 
     const lower = email.toLowerCase();
-    const priceIds = env.STRIPE_MEMBERSHIP_PRICE_IDS.split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
     const productNames = await getProductNames(env.STRIPE_SECRET_KEY);
 
     const [stripeList, nexudusList, stripePersonal] = await Promise.all([
-      listActiveStripeMembers(env.STRIPE_SECRET_KEY, priceIds, productNames),
+      listActiveStripeMembers(env.STRIPE_SECRET_KEY, productNames),
       listActiveNexudusMembers(
         env.NEXUDUS_EMAIL,
         env.NEXUDUS_PASSWORD,
         env.NEXUDUS_BUSINESS_ID,
       ),
-      findActiveStripeMembership(env.STRIPE_SECRET_KEY, lower, priceIds, productNames),
+      findActiveStripeMembership(env.STRIPE_SECRET_KEY, lower, productNames),
     ]);
 
     type MergedMember = { memberSince: number; tierName?: string };
@@ -784,7 +775,7 @@ async function computeAndSendStats(
       }
 
       const [leftLast30, contributionPence] = await Promise.all([
-        getRecentStripeLeavers(env.STRIPE_SECRET_KEY, priceIds),
+        getRecentStripeLeavers(env.STRIPE_SECRET_KEY),
         stripePersonal.customerIds.length > 0
           ? getLifetimeContributionPence(env.STRIPE_SECRET_KEY, stripePersonal.customerIds)
           : Promise.resolve(0),
