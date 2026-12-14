@@ -6,7 +6,6 @@ export interface Env {
   GOOGLE_IMPERSONATE_SUBJECT: string;
   ROOMS_JSON: string;
   STRIPE_SECRET_KEY: string;
-  STRIPE_MEMBERSHIP_PRICE_IDS: string;
   NEXUDUS_EMAIL: string;
   NEXUDUS_PASSWORD: string;
   NEXUDUS_BUSINESS_ID: string;

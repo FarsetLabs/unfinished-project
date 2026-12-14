@@ -57,7 +57,6 @@ export interface MembershipResult {
 export async function findActiveMembership(
   apiKey: string,
   email: string,
-  priceIds: string[],
   productNames?: Map<string, string>,
 ): Promise<MembershipResult> {
   const escaped = email.replace(/"/g, "");
@@ -68,7 +67,6 @@ export async function findActiveMembership(
   );
   if (customers.data.length === 0) return { active: false, customerIds: [] };
 
-  const priceSet = new Set(priceIds);
   let activeFound = false;
   let earliestStart: number | undefined;
   let tier: MembershipResult["tier"] | undefined;
@@ -82,15 +80,14 @@ export async function findActiveMembership(
 
     const subs = await stripeFetch<StripeSubscriptionList>(apiKey, url.toString());
     for (const sub of subs.data) {
-      const matchingItem = sub.items.data.find((item) => priceSet.has(item.price.id));
-      if (!matchingItem) continue;
       if (ACTIVE_STATUSES.has(sub.status)) {
         activeFound = true;
         if (!tier) {
+          const { price } = sub.items.data[0];
           tier = {
-            productName: resolveProductName(matchingItem.price.product, productNames),
-            amountPence: matchingItem.price.unit_amount ?? 0,
-            interval: matchingItem.price.recurring?.interval ?? "month",
+            productName: resolveProductName(price.product, productNames),
+            amountPence: price.unit_amount ?? 0,
+            interval: price.recurring?.interval ?? "month",
           };
         }
       }
@@ -145,10 +142,8 @@ interface StripeSubscriptionListExpanded {
 
 export async function listActiveMembers(
   apiKey: string,
-  priceIds: string[],
   productNames?: Map<string, string>,
 ): Promise<StripeActiveMember[]> {
-  const priceSet = new Set(priceIds);
   const byEmail = new Map<string, StripeActiveMember>();
   let startingAfter: string | undefined;
   for (let page = 0; page < 30; page++) {
@@ -160,12 +155,10 @@ export async function listActiveMembers(
 
     const res = await stripeFetch<StripeSubscriptionListExpanded>(apiKey, url.toString());
     for (const sub of res.data) {
-      const matchingItem = sub.items.data.find((item) => priceSet.has(item.price.id));
-      if (!matchingItem) continue;
       const customer = sub.customer;
       const email = typeof customer === "object" ? customer.email?.toLowerCase() : null;
       if (!email) continue;
-      const tierName = resolveProductName(matchingItem.price.product, productNames);
+      const tierName = resolveProductName(sub.items.data[0].price.product, productNames);
       const prev = byEmail.get(email);
       if (prev === undefined || sub.start_date < prev.memberSince) {
         byEmail.set(email, { email, memberSince: sub.start_date, tierName });
@@ -180,9 +173,7 @@ export async function listActiveMembers(
 
 export async function getRecentStripeLeavers(
   apiKey: string,
-  priceIds: string[],
 ): Promise<number> {
-  const priceSet = new Set(priceIds);
   const cutoff30 = Math.floor(Date.now() / 1000) - 30 * 86400;
 
   const activeCustomers = new Set<string>();
@@ -193,11 +184,7 @@ export async function getRecentStripeLeavers(
     url.searchParams.set("limit", "100");
     if (activeStartingAfter) url.searchParams.set("starting_after", activeStartingAfter);
     const res = await stripeFetch<StripeSubscriptionList>(apiKey, url.toString());
-    for (const sub of res.data) {
-      const matchingItem = sub.items.data.find((item) => priceSet.has(item.price.id));
-      if (!matchingItem) continue;
-      activeCustomers.add(sub.customer);
-    }
+    for (const sub of res.data) activeCustomers.add(sub.customer);
     if (!res.has_more || res.data.length === 0) break;
     activeStartingAfter = res.data[res.data.length - 1].id;
   }
@@ -213,8 +200,6 @@ export async function getRecentStripeLeavers(
     const res = await stripeFetch<StripeEventList>(apiKey, url.toString());
     for (const event of res.data) {
       const sub = event.data.object;
-      const matchingItem = sub.items.data.find((item) => priceSet.has(item.price.id));
-      if (!matchingItem) continue;
       if (!activeCustomers.has(sub.customer)) {
         realLeavers.add(sub.customer);
       }
